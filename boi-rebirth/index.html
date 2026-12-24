@@ -2,7 +2,6 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<base href="https://cdn.jsdelivr.net/gh/ajtabjs/wl-ports2@17a5167b750c2f2cdcf3b692be2290263a0fcd57/boi-rebirth/">
 <title>The Binding of Isaac: Rebirth (YASR)</title>
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
@@ -206,8 +205,10 @@
         'crashed, usually because it ran out of memory). Copy this text into the bug report, then click anywhere to continue.',
         report('tab process died (no browser-side error is reported for this)', prev.presents, prev.mem, prev.tail || [], prev.when)));
   } catch (e) { /* ignore a corrupt record */ }
-  localStorage.removeItem(SESSION_KEY);
-  addEventListener('pagehide', () => { if (!crashed) localStorage.removeItem(SESSION_KEY); });
+  try { localStorage.removeItem(SESSION_KEY); } catch (e) { /* storage disabled */ }
+  addEventListener('pagehide', () => {
+    if (!crashed) { try { localStorage.removeItem(SESSION_KEY); } catch (e) { /* storage disabled */ } }
+  });
   document.getElementById('crash').addEventListener('click', (e) => {
     if (!crashed && e.target.id !== 'crashcopy') document.getElementById('crash').style.display = 'none';
   });
@@ -309,14 +310,26 @@
     printErr: (t) => isaacOut(t, console.warn),
     onAbort: (what) => showCrash(what),
     onGameExit: (code) => finishSession(code), // called from win_sched_halt (web_sched.js)
-    setStatus: (t) => { status.textContent = t; if (!t) status.style.display = 'none'; },
+    onWebGLFailed: (code) => {
+      contextLost = true;
+      status.style.display = '';
+      status.textContent = `WebGL2 could not be initialized (code ${code | 0}). Check GPU acceleration or reload.`;
+    },
+    setStatus: (t) => {
+      if (contextLost) return;
+      status.textContent = t;
+      if (!t) status.style.display = 'none';
+    },
     onRuntimeInitialized: () => {
       try { sessionStorage.removeItem(RELOADED_KEY); } catch (e) { /* storage disabled */ }
-      status.textContent = 'Running (click the game to enable audio)';
-      setTimeout(() => status.style.display = 'none', 4000);
+      if (!contextLost) {
+        status.textContent = 'Running (click the game to enable audio)';
+        setTimeout(() => { if (!contextLost && !crashed && !exited) status.style.display = 'none'; }, 4000);
+      }
       canvas.focus();
     },
   };
+  let contextLost = false;
   // The guest asks for NEAREST filtering, so its 480x270 art is upscaled in hard 2x blocks.
   // "upscale" overrides the magnification filter with LINEAR for a softened picture (the 3D
   // bevels and paper shading in the cutscenes read better that way on a large screen). Kept in
@@ -370,9 +383,14 @@
     document.getElementById('endedtext').textContent = 'Start a new session to play again.';
     document.getElementById('ended').style.display = 'flex';
   }
+  let savedFps = null, savedMem = null;
+  try {
+    savedFps = localStorage.getItem('yasr.hud.fps');
+    savedMem = localStorage.getItem('yasr.hud.mem');
+  } catch (e) { /* storage disabled */ }
   const debugState = {
-    fps: params.get('fps') !== '0' && localStorage.getItem('yasr.hud.fps') !== '0',
-    mem: params.get('mem') !== '0' && localStorage.getItem('yasr.hud.mem') === '1',
+    fps: params.get('fps') !== '0' && savedFps !== '0',
+    mem: params.get('mem') !== '0' && savedMem === '1',
   };
   function applyDebug() {
     hudEl.classList.toggle('hide-fps', !debugState.fps);
@@ -423,6 +441,7 @@
   // restored in place; tell the user instead of showing a silently black canvas.
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
+    contextLost = true;
     console.warn('isaac: WebGL context lost');
     status.style.display = '';
     status.textContent = 'The GPU context was lost (driver reset or too many WebGL pages). Reload to restart.';
@@ -432,19 +451,27 @@
   (function loadRuntime() {
     if (new URLSearchParams(location.search).get('ended') === '1') return;
     const wasmParts = ["isaac.wasm.part0", "isaac.wasm.part1"];
-    const dataParts = ["isaac.data.part0", "isaac.data.part1", "isaac.data.part2", "isaac.data.part3", "isaac.data.part4", "isaac.data.part5", "isaac.data.part6", "isaac.data.part7", "isaac.data.part8", "isaac.data.part9", "isaac.data.part10", "isaac.data.part11", "isaac.data.part12", "isaac.data.part13", "isaac.data.part14", "isaac.data.part15", "isaac.data.part16"];
+    const dataParts = ["isaac.data.part0", "isaac.data.part1", "isaac.data.part2", "isaac.data.part3", "isaac.data.part4", "isaac.data.part5", "isaac.data.part6", "isaac.data.part7", "isaac.data.part8", "isaac.data.part9", "isaac.data.part10", "isaac.data.part11", "isaac.data.part12", "isaac.data.part13", "isaac.data.part14", "isaac.data.part15"];
+    const wasmTotalBytes = 38634654;
+    const dataTotalBytes = 328352054;
     const override = new URLSearchParams(location.search).get('v');
     const q = override ? '?v=' + encodeURIComponent(override) : '';
     const totalParts = wasmParts.length + dataParts.length;
     let doneParts = 0;
     let finished = false;
-    const cacheName = 'isaac-split-bcbe9284eb';
-    const cacheAvailable = typeof caches !== 'undefined';
-    if (cacheAvailable) {
-      caches.keys().then((keys) => Promise.all(
+    const cacheName = 'isaac-split-dabdf49f7f';
+    let cacheApi = null;
+    try {
+      if ((location.protocol === 'http:' || location.protocol === 'https:') && typeof caches !== 'undefined')
+        cacheApi = caches;
+    } catch (e) { /* storage disabled (sandboxed/opaque origin) */ }
+    if (cacheApi) {
+      cacheApi.keys().then((keys) => Promise.all(
         keys.filter((key) => key.startsWith('isaac-split-') && key !== cacheName)
-            .map((key) => caches.delete(key)))).catch(() => {});
-      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+            .map((key) => cacheApi.delete(key)))).catch(() => {});
+      try {
+        if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+      } catch (e) { /* ignore */ }
     }
     const progress = document.createElement('div');
     progress.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:320px;'
@@ -467,49 +494,75 @@
       if (!finished) status.textContent = text;
     }
 
-    async function merged(name, parts, mime) {
-      const cacheKey = new URL(`__isaac_split_cache__/${name}`, document.baseURI).href;
+    // Stream parts one chunk at a time into one pre-allocated Uint8Array so low-RAM devices
+    // (4 GB ChromeOS) never duplicate the 300+ MB data file across Blob/chunks/Cache copies.
+    async function loadParts(parts, totalBytes) {
       let cache = null;
-      if (cacheAvailable) {
-        try {
-          cache = await caches.open(cacheName);
-          if (!override) {
-            const hit = await cache.match(cacheKey);
-            if (hit) {
-              const blob = await hit.blob();
-              doneParts += parts.length;
-              showProgress();
-              return URL.createObjectURL(blob);
+      if (cacheApi) {
+        try { cache = await cacheApi.open(cacheName); }
+        catch (e) { cache = null; }
+      }
+      const out = new Uint8Array(totalBytes);
+      let offset = 0;
+      for (const part of parts) {
+        const partUrl = new URL(part, document.baseURI).href;
+        let buf = null;
+        if (cache && !override) {
+          try {
+            const hit = await cache.match(partUrl);
+            if (hit) buf = await hit.arrayBuffer();
+          } catch (e) {
+            cache = null;
+          }
+        }
+        if (!buf) {
+          const response = await fetch(partUrl + q);
+          if (!response.ok) throw new Error(`Failed to fetch ${part}: ${response.status}`);
+          buf = await response.arrayBuffer();
+          if (cache) {
+            try {
+              await cache.put(partUrl, new Response(buf, {
+                headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': String(buf.byteLength) },
+              }));
+            } catch (e) {
+              cache = null;
             }
           }
-        } catch (error) {
-          console.warn('isaac: cache lookup failed, downloading parts:', error);
-          cache = null;
         }
-      }
-      const buffers = [];
-      for (const part of parts) {
-        const response = await fetch(new URL(part, document.baseURI).href + q);
-        if (!response.ok) throw new Error(`Failed to fetch ${part}: ${response.status}`);
-        buffers.push(await response.arrayBuffer());
+        if (offset + buf.byteLength > totalBytes)
+          throw new Error(`Part ${part} exceeded expected size`);
+        out.set(new Uint8Array(buf), offset);
+        offset += buf.byteLength;
+        buf = null;
         doneParts++;
         showProgress();
       }
-      const blob = new Blob(buffers, { type: mime });
-      if (cache) {
-        cache.put(cacheKey, new Response(blob, { headers: { 'Content-Type': mime, 'Content-Length': String(blob.size) } }))
-          .catch((error) => console.warn('isaac: could not cache', name, error));
-      }
-      return URL.createObjectURL(blob);
+      if (offset !== totalBytes)
+        throw new Error(`Incomplete download: got ${offset} of ${totalBytes} bytes`);
+      return out;
     }
 
     showProgress();
     (async () => {
-      const urls = {
-        'isaac.wasm': await merged('isaac.wasm', wasmParts, 'application/wasm'),
-        'isaac.data': await merged('isaac.data', dataParts, 'application/octet-stream'),
+      let preloadedWasm = await loadParts(wasmParts, wasmTotalBytes);
+      let preloadedData = (await loadParts(dataParts, dataTotalBytes)).buffer;
+      Module.getPreloadedPackage = (name, size) => {
+        if (name && !String(name).split('?')[0].endsWith('isaac.data')) return null;
+        const buf = preloadedData;
+        preloadedData = null;
+        return buf;
       };
-      Module.locateFile = (path, prefix) => urls[path] || (prefix || '') + path + q;
+      Module.instantiateWasm = (imports, successCallback) => {
+        const bytes = preloadedWasm;
+        preloadedWasm = null;
+        WebAssembly.instantiate(bytes, imports).then((result) => {
+          successCallback(result.instance, result.module);
+        }, (err) => {
+          showCrash('WebAssembly instantiation failed: ' + err);
+        });
+        return {};
+      };
+      Module.locateFile = (path, prefix) => (prefix || '') + path + q;
       finished = true;
       progress.remove();
       status.textContent = 'Starting…';
