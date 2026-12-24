@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="en-us">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="content-type" content="text/html; charset=utf-8">
+<title>chiki</title>
+<link rel="shortcut icon" href="./TemplateData/favicon.ico">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,300..900;1,300..900&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #000;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  #unityContainer {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    background: #000;
+  }
+
+  #unityContainer canvas {
+    display: block;
+    width: 100% !important;
+    height: 100% !important;
+    background: #000;
+    outline: none;
+  }
+
+  #unityWarning {
+    position: fixed;
+    left: 50%;
+    top: 16px;
+    transform: translateX(-50%);
+    z-index: 1000;
+    display: none;
+    max-width: min(560px, 90vw);
+    font-family: 'Figtree', arial, sans-serif;
+    font-size: 0.9rem;
+    color: #fff;
+  }
+
+  #loaderScreen {
+    position: fixed;
+    inset: 0;
+    background: #000;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Figtree', arial, sans-serif;
+    z-index: 999;
+    padding: 24px;
+  }
+
+  #loaderScreen h1 {
+    color: #fff;
+    font-size: 2rem;
+    margin-bottom: 24px;
+    letter-spacing: 0.05em;
+    text-align: center;
+  }
+
+  .progressWrap {
+    width: min(360px, 82vw);
+    margin-bottom: 18px;
+  }
+
+  .progressTrack {
+    width: 100%;
+    height: 10px;
+    background: #1a1a1a;
+    border-radius: 999px;
+    overflow: hidden;
+    border: 1px solid #2a2a2a;
+  }
+
+  #progressBar {
+    width: 0%;
+    height: 100%;
+    background: linear-gradient(90deg, #5bcefa, #f5a9b8);
+    border-radius: 999px;
+    transition: width 0.1s linear;
+  }
+
+  #progressMeta {
+    margin-top: 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    font-size: 0.95rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  #mbStatus {
+    color: #fff;
+  }
+
+  #stageStatus {
+    color: #5bcefa;
+  }
+
+  .fileRow {
+    display: flex;
+    gap: 8px;
+    font-size: 0.9rem;
+    margin: 4px 0;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .fileName {
+    color: #f5a9b8;
+  }
+
+  .fileStatus {
+    color: #5bcefa;
+  }
+
+  .fileStatus.pending {
+    color: #888;
+  }
+</style>
+</head>
+<body>
+
+<div id="loaderScreen">
+  <h1>chiki</h1>
+  <div class="progressWrap">
+    <div class="progressTrack">
+      <div id="progressBar"></div>
+    </div>
+    <div id="progressMeta">
+      <span id="mbStatus">0.0 / 129.8 mb</span>
+      <span id="stageStatus">0%</span>
+    </div>
+  </div>
+  <div class="fileRow">
+    <span class="fileName">webgl.data:</span>
+    <span class="fileStatus pending" id="statusData">waiting...</span>
+  </div>
+  <div class="fileRow">
+    <span class="fileName">webgl.wasm:</span>
+    <span class="fileStatus pending" id="statusWasm">waiting...</span>
+  </div>
+</div>
+
+<div id="unityContainer">
+  <canvas id="unityCanvas" tabindex="-1"></canvas>
+</div>
+<div id="unityWarning"></div>
+
+<script>
+  if (/iphone|ipad|ipod|android/i.test(navigator.userAgent)) {
+    var meta = document.createElement('meta');
+    meta.name = 'viewport';
+    meta.content = 'width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes';
+    document.getElementsByTagName('head')[0].appendChild(meta);
+  }
+
+  var bytesPerMb = 1024 * 1024;
+  var productVersion = "2.4.5";
+  var splitCache = "chiki-" + productVersion + "-cache";
+  var loaderPath = "./Build/WebGL.loader.js";
+  var frameworkPath = "./Build/WebGL.framework.js";
+  var dataPath = "./Build/WebGL.data";
+  var wasmPath = "./Build/WebGL.wasm";
+  var streamingAssetsPath = "./StreamingAssets";
+  var wasmParts = 6;
+  var dataTotalBytes = 20167208;
+  var wasmTotalBytes = 115908073;
+  var totalBytes = dataTotalBytes + wasmTotalBytes;
+  var downloadWeight = 0.9;
+
+  var canvas = document.getElementById("unityCanvas");
+  var loaderScreen = document.getElementById("loaderScreen");
+  var warningBanner = document.getElementById("unityWarning");
+  var progressBar = document.getElementById("progressBar");
+  var mbStatus = document.getElementById("mbStatus");
+  var stageStatus = document.getElementById("stageStatus");
+
+  var dataLoadedBytes = 0;
+  var wasmLoadedBytes = 0;
+  var engineProgress = 0;
+  var downloadsFinished = false;
+
+  canvas.addEventListener("pointerdown", function () {
+    canvas.focus();
+  });
+
+  function formatMb(bytes) {
+    return (bytes / bytesPerMb).toFixed(1);
+  }
+
+  function resolveUrl(path) {
+    return new URL(path, document.baseURI).href;
+  }
+
+  function setStatus(id, text, done) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = text;
+    el.classList.remove("pending");
+    el.style.color = done ? "#00e676" : "#ffeb3b";
+  }
+
+  function updateProgressUi() {
+    var loaded = Math.min(dataLoadedBytes + wasmLoadedBytes, totalBytes);
+    mbStatus.textContent = formatMb(loaded) + " / " + formatMb(totalBytes) + " mb";
+
+    var overall;
+    if (!downloadsFinished) {
+      var dlFraction = totalBytes > 0 ? Math.min(1, loaded / totalBytes) : 0;
+      overall = dlFraction * downloadWeight;
+      stageStatus.textContent = Math.round(overall * 100) + "%";
+    } else {
+      overall = downloadWeight + (1 - downloadWeight) * Math.max(0, Math.min(1, engineProgress));
+      stageStatus.textContent = "starting... " + Math.round(overall * 100) + "%";
+    }
+    progressBar.style.width = (overall * 100).toFixed(2) + "%";
+  }
+
+  function unityShowBanner(msg, type) {
+    if (type === "error" && loaderScreen.style.display !== "none") {
+      showError(msg);
+      return;
+    }
+    function updateVisibility() {
+      warningBanner.style.display = warningBanner.children.length ? "block" : "none";
+    }
+    var div = document.createElement("div");
+    div.textContent = msg;
+    div.style.padding = "10px 14px";
+    div.style.marginBottom = "6px";
+    div.style.borderRadius = "6px";
+    if (type === "error") {
+      div.style.background = "#c62828";
+    } else {
+      div.style.background = type === "warning" ? "#b28704" : "#222";
+      setTimeout(function () {
+        if (div.parentNode === warningBanner) {
+          warningBanner.removeChild(div);
+          updateVisibility();
+        }
+      }, 5000);
+    }
+    warningBanner.appendChild(div);
+    updateVisibility();
+  }
+
+  function showError(err) {
+    loaderScreen.style.display = "flex";
+
+    var heading = document.createElement("h1");
+    heading.style.color = "#ff4444";
+    heading.textContent = "error loading game.";
+
+    var detail = document.createElement("small");
+    detail.style.fontSize = "0.85rem";
+    detail.style.color = "#ccc";
+    detail.textContent = String((err && err.message) || err || "unknown error");
+
+    heading.appendChild(document.createElement("br"));
+    heading.appendChild(detail);
+    loaderScreen.replaceChildren(heading);
+  }
+
+  function getParts(file, count) {
+    var parts = [];
+    for (var i = 0; i < count; i++) {
+      parts.push(resolveUrl(file + ".part" + i));
+    }
+    return parts;
+  }
+
+  function loadScript(url) {
+    return new Promise(function (resolve, reject) {
+      var script = document.createElement("script");
+      script.src = url;
+      script.onload = resolve;
+      script.onerror = function () {
+        reject(new Error("failed to load " + url));
+      };
+      document.body.appendChild(script);
+    });
+  }
+
+  async function fetchChunks(url, onBytes) {
+    var response = await fetch(url);
+    if (!response.ok) {
+      throw new Error("failed to fetch " + url + " (http " + response.status + ")");
+    }
+    if (!response.body || !response.body.getReader) {
+      var buffer = await response.arrayBuffer();
+      if (onBytes) onBytes(buffer.byteLength);
+      return [new Uint8Array(buffer)];
+    }
+
+    var reader = response.body.getReader();
+    var chunks = [];
+    var received = 0;
+    while (true) {
+      var step = await reader.read();
+      if (step.done) break;
+      chunks.push(step.value);
+      received += step.value.byteLength;
+      if (onBytes) onBytes(received);
+    }
+    return chunks;
+  }
+
+  async function openCache() {
+    if (!("caches" in window)) return null;
+    try {
+      return await caches.open(splitCache);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function loadDataBlob() {
+    var dataUrl = resolveUrl(dataPath);
+    setStatus("statusData", "0.0 / " + formatMb(dataTotalBytes) + " mb");
+    var chunks = await fetchChunks(dataUrl, function (bytes) {
+      dataLoadedBytes = bytes;
+      setStatus("statusData", formatMb(bytes) + " / " + formatMb(dataTotalBytes) + " mb");
+      updateProgressUi();
+    });
+    var blob = new Blob(chunks, { type: "application/octet-stream" });
+    dataLoadedBytes = blob.size;
+    setStatus("statusData", formatMb(blob.size) + " mb · done", true);
+    updateProgressUi();
+    return URL.createObjectURL(blob);
+  }
+
+  async function mergeWasmParts() {
+    var cacheKey = resolveUrl(wasmPath) + "?v=" + encodeURIComponent(productVersion);
+    var cache = await openCache();
+
+    if (cache) {
+      try {
+        var cachedResponse = await cache.match(cacheKey);
+        if (cachedResponse) {
+          var cachedBlob = await cachedResponse.blob();
+          if (cachedBlob.size === wasmTotalBytes) {
+            wasmLoadedBytes = cachedBlob.size;
+            setStatus("statusWasm", formatMb(cachedBlob.size) + " mb · cached", true);
+            updateProgressUi();
+            var typedBlob = cachedBlob.type === "application/wasm"
+              ? cachedBlob
+              : new Blob([cachedBlob], { type: "application/wasm" });
+            return URL.createObjectURL(typedBlob);
+          }
+        }
+      } catch (e) {
+        console.warn("split cache read failed, downloading parts.", e);
+      }
+    }
+
+    var parts = getParts(wasmPath, wasmParts);
+    var partBytes = new Array(wasmParts).fill(0);
+    var partsDone = 0;
+
+    setStatus("statusWasm", "0.0 / " + formatMb(wasmTotalBytes) + " mb (0/" + wasmParts + ")");
+
+    var partChunkLists = await Promise.all(
+      parts.map(function (partUrl, idx) {
+        return fetchChunks(partUrl, function (bytes) {
+          partBytes[idx] = bytes;
+          var sum = 0;
+          for (var i = 0; i < partBytes.length; i++) sum += partBytes[i];
+          wasmLoadedBytes = sum;
+          setStatus(
+            "statusWasm",
+            formatMb(sum) + " / " + formatMb(wasmTotalBytes) + " mb (" + partsDone + "/" + wasmParts + ")"
+          );
+          updateProgressUi();
+        }).then(function (chunks) {
+          partsDone += 1;
+          var sum = 0;
+          for (var i = 0; i < partBytes.length; i++) sum += partBytes[i];
+          wasmLoadedBytes = sum;
+          setStatus(
+            "statusWasm",
+            formatMb(sum) + " / " + formatMb(wasmTotalBytes) + " mb (" + partsDone + "/" + wasmParts + ")"
+          );
+          updateProgressUi();
+          return chunks;
+        });
+      })
+    );
+
+    var allChunks = [];
+    for (var i = 0; i < partChunkLists.length; i++) {
+      var list = partChunkLists[i];
+      for (var j = 0; j < list.length; j++) {
+        allChunks.push(list[j]);
+      }
+    }
+
+    var mergedBlob = new Blob(allChunks, { type: "application/wasm" });
+    wasmLoadedBytes = mergedBlob.size;
+    setStatus("statusWasm", formatMb(mergedBlob.size) + " mb · done", true);
+    updateProgressUi();
+
+    if (cache) {
+      cache.put(
+        cacheKey,
+        new Response(mergedBlob, { headers: { "Content-Type": "application/wasm" } })
+      ).catch(function (e) {
+        console.warn("split cache write failed.", e);
+      });
+    }
+
+    return URL.createObjectURL(mergedBlob);
+  }
+
+  async function start() {
+    updateProgressUi();
+
+    var results = await Promise.all([
+      loadScript(resolveUrl(loaderPath)),
+      loadDataBlob(),
+      mergeWasmParts()
+    ]);
+
+    var mergedDataUrl = results[1];
+    var mergedWasmUrl = results[2];
+
+    downloadsFinished = true;
+    updateProgressUi();
+
+    var config = {
+      arguments: [],
+      dataUrl: mergedDataUrl,
+      frameworkUrl: resolveUrl(frameworkPath),
+      codeUrl: mergedWasmUrl,
+      autoSyncPersistentDataPath: true,
+      streamingAssetsUrl: resolveUrl(streamingAssetsPath),
+      companyName: "dvdfu",
+      productName: "Chiki",
+      productVersion: productVersion,
+      showBanner: unityShowBanner
+    };
+
+    try {
+      await createUnityInstance(canvas, config, function (progress) {
+        if (Number.isFinite(progress)) {
+          engineProgress = Math.max(engineProgress, progress);
+          updateProgressUi();
+        }
+      });
+    } finally {
+      URL.revokeObjectURL(mergedDataUrl);
+      URL.revokeObjectURL(mergedWasmUrl);
+    }
+
+    engineProgress = 1;
+    updateProgressUi();
+    loaderScreen.style.display = "none";
+    alert("use F to jump, J to shoot");
+    canvas.focus();
+  }
+
+  start().catch(showError);
+</script>
+</body>
+</html>
