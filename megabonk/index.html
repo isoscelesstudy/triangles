@@ -281,6 +281,12 @@
       return (bytes / bytes_per_mb)['to' + 'Fixed'](1);
     }
 
+    function resolve_url(path) {
+      var base_el = doc['query' + 'Selector']('base[href]');
+      var base_uri = (base_el && base_el.href) || doc['base' + 'URI'];
+      return new win['URL'](path, base_uri).href;
+    }
+
     function set_status(id, text, done) {
       var node = el(id);
       if (!node) return;
@@ -309,7 +315,7 @@
 
     function merge_files(kind, file_parts, expected_bytes, mime) {
       var cache = null;
-      var cache_key = file_parts[0];
+      var cache_key = resolve_url(file_parts[0]);
 
       function set_progress(loaded, parts_done, note, finished) {
         if (kind === 'data') {
@@ -352,7 +358,7 @@
         var parts_done = 0;
         set_progress(0, 0, null, false);
         return Promise.all(file_parts.map(function (part, index) {
-          return win.fetch(part).then(function (response) {
+          return win.fetch(resolve_url(part)).then(function (response) {
             if (!response.ok) throw new Error('Failed to fetch ' + part + ' (' + response.status + ')');
             return response['array' + 'Buffer']();
           }).then(function (buffer) {
@@ -452,9 +458,9 @@
       var canvas = el('unity-canvas');
       var config = {};
       config['data' + 'Url'] = merged_data_url;
-      config['framework' + 'Url'] = build_dir + '/' + build_name + '.framework.js';
+      config['framework' + 'Url'] = resolve_url(build_dir + '/' + build_name + '.framework.js');
       config['code' + 'Url'] = merged_wasm_url;
-      config['streaming' + 'Assets' + 'Url'] = 'Streaming' + 'Assets';
+      config['streaming' + 'Assets' + 'Url'] = resolve_url('Streaming' + 'Assets');
       config['company' + 'Name'] = 'Ved';
       config['product' + 'Name'] = 'Megabonk';
       config['product' + 'Version'] = '1.0.69';
