@@ -1,0 +1,7 @@
+server_url=https://brianmoserfanclub.ajswags.pw
+server_urls=https://brianmoserfanclub.ajswags.pw,https://webworks.caselandon30.workers.dev,http://192.168.1.181:3000
+engine_path=Unity/SteamworksNET
+request_timeout_ms=4000
+app_id=3405340
+persistent_id=true
+identity_mode=guest

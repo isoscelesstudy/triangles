@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en-us">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<title>Megabonk</title>
+<link rel="shortcut icon" href="./favicon.ico">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,300..900;1,300..900&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #000;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  #unity-container {
+    display: none;
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    background: #000;
+  }
+
+  #unity-container canvas {
+    display: block;
+    width: 100% !important;
+    height: 100% !important;
+    background: #000;
+    outline: none;
+    touch-action: none;
+  }
+
+  #loader-screen {
+    position: fixed;
+    inset: 0;
+    background: #000;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Figtree', Arial, sans-serif;
+    z-index: 999;
+  }
+
+  #loader-screen h1 {
+    color: #fff;
+    font-size: 2rem;
+    margin-bottom: 24px;
+    letter-spacing: 0.05em;
+    text-align: center;
+  }
+
+  .file-row {
+    display: flex;
+    gap: 8px;
+    font-size: 0.95rem;
+    margin: 4px 0;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .file-name {
+    color: #F5A9B8;
+  }
+
+  .file-status {
+    color: #5BCEFA;
+  }
+
+  .file-status.pending {
+    color: #888;
+  }
+
+  #play-button {
+    display: none;
+    margin-top: 24px;
+    padding: 12px 32px;
+    font: inherit;
+    font-size: 1.1rem;
+    color: #fff;
+    background: transparent;
+    border: 2px solid #F5A9B8;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.2s, color 0.2s;
+  }
+
+  #play-button:hover {
+    background: #F5A9B8;
+    color: #000;
+  }
+
+  #play-button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  #loader-screen.ready > :not(#play-button) {
+    display: none;
+  }
+
+  #loader-screen.ready #play-button {
+    display: inline-block;
+    margin-top: 0;
+  }
+
+  #banner {
+    position: fixed;
+    left: 50%;
+    top: 56px;
+    z-index: 1000;
+    display: none;
+    max-width: min(720px, 92vw);
+    transform: translate(-50%, 0);
+    pointer-events: none;
+    font-family: 'Figtree', Arial, sans-serif;
+  }
+
+  #banner div {
+    margin-bottom: 6px;
+    padding: 8px 12px;
+    border-radius: 6px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: #12100c;
+    background: #f0d27a;
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+    word-break: break-word;
+  }
+
+  #banner div.error {
+    color: #ffffff;
+    background: #c0392b;
+  }
+
+  #exit-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1100;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    text-align: center;
+    background: rgba(11, 11, 16, 0.96);
+    color: #f2efe6;
+    font-family: 'Figtree', Arial, sans-serif;
+  }
+
+  #exit-overlay.visible {
+    display: flex;
+  }
+
+  #exit-overlay .logo {
+    margin-bottom: 14px;
+    font-size: 34px;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    text-shadow: 0 2px 0 #000;
+  }
+
+  #exit-overlay .msg {
+    font-size: 18px;
+    color: #e8e4da;
+  }
+
+  #exit-overlay .sub {
+    margin-top: 8px;
+    font-size: 13px;
+    color: #9a96a3;
+  }
+
+  #exit-overlay .row {
+    display: flex;
+    gap: 12px;
+    margin-top: 24px;
+  }
+
+  #exit-overlay button {
+    padding: 10px 20px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.08);
+    color: #f2efe6;
+    font-size: 14px;
+    cursor: pointer;
+  }
+
+  #exit-overlay button:hover,
+  #exit-overlay button:focus-visible {
+    background: rgba(217, 168, 62, 0.28);
+    border-color: rgba(243, 210, 122, 0.7);
+    outline: none;
+  }
+</style>
+</head>
+<body>
+
+<div id="loader-screen">
+  <h1>danidev loader</h1>
+  <img src="./dani.webp" alt="loader" width="200" height="200" style="margin-bottom: 24px;">
+  <div class="file-row">
+    <span class="file-name">vedinad.data:</span>
+    <span class="file-status pending" id="status-data">waiting...</span>
+  </div>
+  <div class="file-row">
+    <span class="file-name">vedinad.wasm:</span>
+    <span class="file-status pending" id="status-wasm">waiting...</span>
+  </div>
+  <div class="file-row">
+    <span class="file-name">total:</span>
+    <span class="file-status pending" id="status-total">waiting...</span>
+  </div>
+  <button id="play-button" type="button" disabled>click to play</button>
+</div>
+
+<div id="unity-container">
+  <canvas id="unity-canvas" width="1280" height="720" tabindex="-1"></canvas>
+</div>
+<div id="banner" aria-live="polite"></div>
+<div id="exit-overlay" role="dialog" aria-modal="true" aria-labelledby="exit-title">
+  <div class="logo" id="exit-title">Megabonk</div>
+  <div class="msg">Thanks for playing.</div>
+  <div class="sub">The game has exited &mdash; you can close this tab now.</div>
+  <div class="row">
+    <button type="button" id="exit-close">Close tab</button>
+    <button type="button" id="exit-back">Back to menu</button>
+  </div>
+</div>
+<script src="./Build/vedinad.loader.js"></script>
+<script>
+  (function () {
+    'use strict';
+    var win = window;
+    var doc = document;
+    var class_list = 'class' + 'List';
+    var text_content = 'text' + 'Content';
+    var bytes_per_mb = 1024 * 1024;
+    var build_dir = './Build';
+    var build_name = 'vedinad';
+    var data_path = build_dir + '/' + build_name + '.data';
+    var wasm_path = build_dir + '/' + build_name + '.wasm';
+    var data_parts = 7;
+    var wasm_parts = 3;
+    var data_bytes = 146799569;
+    var wasm_bytes = 58740610;
+    var total_bytes = data_bytes + wasm_bytes;
+    var split_cache = 'megabonk-' + data_parts + '-' + data_bytes + '-' + wasm_parts + '-' + wasm_bytes + '-cache';
+    var data_loaded = 0;
+    var wasm_loaded = 0;
+    var data_done = 0;
+    var wasm_done = 0;
+    var merged_data_url = null;
+    var merged_wasm_url = null;
+    var unity_instance = null;
+    var max_render_width = 1280;
+    var max_render_height = 720;
+
+    function el(id) {
+      return doc['get' + 'Element' + 'By' + 'Id'](id);
+    }
+
+    function listen(target, name, fn) {
+      target['add' + 'Event' + 'Listener'](name, fn);
+    }
+
+    function after(ms, fn) {
+      win['set' + 'Timeout'](fn, ms);
+    }
+
+    function format_mb(bytes) {
+      return (bytes / bytes_per_mb)['to' + 'Fixed'](1);
+    }
+
+    function set_status(id, text, done) {
+      var node = el(id);
+      if (!node) return;
+      node[text_content] = text;
+      node[class_list].remove('pending');
+      node.style.color = done ? '#00e676' : '#ffeb3b';
+    }
+
+    function update_total_status() {
+      var loaded = data_loaded + wasm_loaded;
+      var done = data_done >= data_parts && wasm_done >= wasm_parts;
+      set_status('status-total', format_mb(loaded) + ' / ' + format_mb(total_bytes) + ' mb', done);
+    }
+
+    function get_parts(file, count) {
+      var parts = [];
+      if (count <= 1) {
+        parts.push(file);
+        return parts;
+      }
+      for (var i = 0; i < count; i++) {
+        parts.push(file + '.part' + i);
+      }
+      return parts;
+    }
+
+    function merge_files(kind, file_parts, expected_bytes, mime) {
+      var cache = null;
+      var cache_key = file_parts[0];
+
+      function set_progress(loaded, parts_done, note, finished) {
+        if (kind === 'data') {
+          data_loaded = loaded;
+          data_done = parts_done;
+        } else {
+          wasm_loaded = loaded;
+          wasm_done = parts_done;
+        }
+        var text;
+        if (note) {
+          text = note + ' ' + format_mb(expected_bytes) + ' mb (' + parts_done + '/' + file_parts.length + ' parts)';
+        } else {
+          text = format_mb(loaded) + ' / ' + format_mb(expected_bytes) + ' mb (' + parts_done + '/' + file_parts.length + ' parts)';
+        }
+        set_status(kind === 'data' ? 'status-data' : 'status-wasm', text, finished);
+        update_total_status();
+      }
+
+      return Promise.resolve().then(function () {
+        if (typeof caches === 'undefined') return null;
+        return caches.open(split_cache);
+      }).catch(function () {
+        return null;
+      }).then(function (opened) {
+        cache = opened;
+        if (!cache) return null;
+        return cache.match(cache_key).catch(function () {
+          return null;
+        });
+      }).then(function (cached_response) {
+        if (cached_response) {
+          return cached_response.blob().then(function (cached_blob) {
+            set_progress(cached_blob.size, file_parts.length, 'cached', true);
+            return win['URL']['create' + 'Object' + 'URL'](cached_blob);
+          });
+        }
+        var buffers = new Array(file_parts.length);
+        var loaded_bytes = 0;
+        var parts_done = 0;
+        set_progress(0, 0, null, false);
+        return Promise.all(file_parts.map(function (part, index) {
+          return win.fetch(part).then(function (response) {
+            if (!response.ok) throw new Error('Failed to fetch ' + part + ' (' + response.status + ')');
+            return response['array' + 'Buffer']();
+          }).then(function (buffer) {
+            buffers[index] = buffer;
+            loaded_bytes += buffer['byte' + 'Length'];
+            parts_done += 1;
+            set_progress(loaded_bytes, parts_done, null, false);
+            return buffer;
+          });
+        })).then(function () {
+          if (loaded_bytes !== expected_bytes) {
+            throw new Error('Size mismatch for ' + cache_key + ': expected ' + expected_bytes + ' bytes, got ' + loaded_bytes);
+          }
+          var merged_blob = new Blob(buffers, { type: mime });
+          set_progress(expected_bytes, file_parts.length, 'done', true);
+          if (!cache) {
+            return win['URL']['create' + 'Object' + 'URL'](merged_blob);
+          }
+          var cache_response = new Response(merged_blob, { headers: { 'Content-Type': mime } });
+          return cache.put(cache_key, cache_response).catch(function () {
+            console.warn('Split cache write failed.');
+          }).then(function () {
+            return win['URL']['create' + 'Object' + 'URL'](merged_blob);
+          });
+        });
+      });
+    }
+
+    function load_assets() {
+      return Promise.all([
+        merge_files('data', get_parts(data_path, data_parts), data_bytes, 'application/octet-stream'),
+        merge_files('wasm', get_parts(wasm_path, wasm_parts), wasm_bytes, 'application/wasm')
+      ]).then(function (urls) {
+        merged_data_url = urls[0];
+        merged_wasm_url = urls[1];
+        el('loader-screen')[class_list].add('ready');
+        el('play-button').disabled = false;
+      });
+    }
+
+    function show_error(err) {
+      var loader_screen = el('loader-screen');
+      loader_screen[class_list].remove('ready');
+      loader_screen.style.display = 'flex';
+      var heading = doc['create' + 'Element']('h1');
+      heading.style.color = '#ff4444';
+      heading[text_content] = 'Error loading game.';
+      var detail = doc['create' + 'Element']('small');
+      detail.style['font' + 'Size'] = '0.8rem';
+      detail[text_content] = String((err && err.message) || err || 'Unknown error');
+      heading['append' + 'Child'](doc['create' + 'Element']('br'));
+      heading['append' + 'Child'](detail);
+      loader_screen['replace' + 'Children'](heading);
+    }
+
+    function show_banner(msg, type) {
+      var banner = el('banner');
+      var div = doc['create' + 'Element']('div');
+      div[text_content] = msg;
+      if (type === 'error') {
+        div['class' + 'Name'] = 'error';
+      }
+      banner['append' + 'Child'](div);
+      banner.style.display = 'block';
+      if (type !== 'error') {
+        after(5000, function () {
+          if (div['parent' + 'Node']) {
+            div['parent' + 'Node']['remove' + 'Child'](div);
+          }
+          if (!banner.children.length) {
+            banner.style.display = 'none';
+          }
+        });
+      }
+    }
+
+    function resize_canvas() {
+      var canvas = el('unity-canvas');
+      var width = Math.max(1, win['inner' + 'Width'] || doc['document' + 'Element']['client' + 'Width'] || max_render_width);
+      var height = Math.max(1, win['inner' + 'Height'] || doc['document' + 'Element']['client' + 'Height'] || max_render_height);
+      var scale = Math.min(1, max_render_width / width, max_render_height / height);
+      var w = Math.max(1, Math.round(width * scale));
+      var h = Math.max(1, Math.round(height * scale));
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+    }
+
+    function start_game() {
+      if (unity_instance) return;
+      var play_button = el('play-button');
+      play_button.disabled = true;
+      el('loader-screen').style.display = 'none';
+      el('unity-container').style.display = 'block';
+      resize_canvas();
+      var canvas = el('unity-canvas');
+      var config = {};
+      config['data' + 'Url'] = merged_data_url;
+      config['framework' + 'Url'] = build_dir + '/' + build_name + '.framework.js';
+      config['code' + 'Url'] = merged_wasm_url;
+      config['streaming' + 'Assets' + 'Url'] = 'Streaming' + 'Assets';
+      config['company' + 'Name'] = 'Ved';
+      config['product' + 'Name'] = 'Megabonk';
+      config['product' + 'Version'] = '1.0.69';
+      config['match' + 'Web' + 'GL' + 'To' + 'Canvas' + 'Size'] = false;
+      config['show' + 'Banner'] = show_banner;
+      var create = win['create' + 'Unity' + 'Instance'];
+      if (!create) {
+        show_error(new Error('Game loader is not available.'));
+        return;
+      }
+      create(canvas, config, function () {}).then(function (instance) {
+        unity_instance = instance;
+        win['unity' + 'Instance'] = instance;
+        if (merged_data_url) win['URL']['revoke' + 'Object' + 'URL'](merged_data_url);
+        if (merged_wasm_url) win['URL']['revoke' + 'Object' + 'URL'](merged_wasm_url);
+        canvas.focus();
+      }).catch(function (message) {
+        show_error(message);
+      });
+    }
+
+    listen(el('exit-close'), 'click', function () {
+      win.close();
+    });
+    listen(el('exit-back'), 'click', function () {
+      el('exit-overlay')[class_list].remove('visible');
+      el('unity-canvas').focus();
+    });
+    listen(win, 'megabonk:port-exit', function () {
+      var exit_overlay = el('exit-overlay');
+      exit_overlay[class_list].add('visible');
+      var close_button = el('exit-close');
+      if (close_button) close_button.focus();
+    });
+
+    if (/iphone|ipad|ipod|android/i.test(navigator['user' + 'Agent'])) {
+      var meta = doc['create' + 'Element']('meta');
+      meta.name = 'viewport';
+      meta.content = 'width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes';
+      doc['get' + 'Elements' + 'By' + 'Tag' + 'Name']('head')[0]['append' + 'Child'](meta);
+    }
+
+    resize_canvas();
+    listen(win, 'resize', resize_canvas);
+    listen(win, 'orientationchange', function () {
+      after(100, resize_canvas);
+    });
+    listen(doc, 'fullscreenchange', function () {
+      after(50, resize_canvas);
+    });
+    listen(el('play-button'), 'click', start_game);
+    load_assets().catch(show_error);
+  })();
+</script>
+</body>
+</html>
